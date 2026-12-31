@@ -19,6 +19,8 @@ MODELS = {
     DEFAULT_MODEL: ("flash", "mistral-5-flash", "mistral-flash-5-0"),
     NANO: ("nano", "mistral-5-nano", "mistral-nano-5-0"),
     LARGE: ("large", "mistral-large-4", "mistral-large-4-0-3"),
+    "zai-glm-5-3-flash": ("glm-flash",),
+    "deepseek-v4-1-flash-1017": ("deepseek-flash",),
 }
 ALIASES = {a: model for model, aliases in MODELS.items() for a in (model, *aliases)}
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
@@ -64,6 +66,8 @@ def model_settings(model, thinking=None):
     if model in {ALIASES.get(s.strip()) for s in banned}:
         raise ValueError(f"banned model: {model}")
     levels = ("low", "medium", "high") if model == LARGE else ("low", "high", "max")
+    if model == "deepseek-v4-1-flash-1017":
+        levels = ("none", *levels)
     thinking = "low" if thinking is None else thinking
     if thinking not in levels:
         raise ValueError(f"{model} requires thinking in {levels}")
