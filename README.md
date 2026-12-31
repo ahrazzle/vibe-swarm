@@ -35,6 +35,8 @@ fork proposal.
 * `add --name analyst --brief 'Review the tests'` assigns a worker immediately.
   Use `--brief-file PATH` for longer briefs. Use `--n 3` for three copies or
   `--tasks 'task one' 'task two'` for numbered assignments with a common brief.
+  Add `--backend codex` to run the worker on the optional codex backend
+  described below.
 
   Worker names are lowercase ASCII, up to 24 characters, starting with a letter
   or digit. Hyphens and underscores are allowed. The names `all`, `coordinator`
@@ -49,7 +51,10 @@ fork proposal.
   launches.
 
 * `post --as coordinator --text '@analyst check the latest diff'` wakes a
-  matching worker. `--file PATH` reads a post from disk.
+  matching worker. `--file PATH` reads a post from disk. `--external` lets a
+  peer outside the roster post under its own validated name; reserved and
+  killed names stay rejected, mentions still wake members, and the
+  `msg_posted` event gains `external=true`.
 
   `read` shows the latest 20 messages oldest first. Use `read --since 0 --limit 100`
   to page from the start, `read --seqs 1,4` for exact messages or
@@ -80,6 +85,24 @@ fork proposal.
   Killing permanently retires the target and removes owned workspaces, including
   the temporary Git branch. `stop` shuts down the supervisor and active worker
   groups while retaining state for a later start.
+
+## Optional codex backend
+
+`add --backend codex --model gpt-6.2-sol --thinking high` runs a worker as a
+standalone `codex exec` turn instead of a Vibe session. The supervisor feeds
+the turn prompt on stdin, and the worker reads and posts through the
+`vibe-swarm` CLI (which must be on `PATH`), since codex turns have no MCP
+wiring.
+
+Allowed codex models are `gpt-6.3-astra`, `gpt-6.2-sol` and `gpt-6.1-terra`
+with thinking `low`, `medium`, `high`, `xhigh` or `ultra`. Each backend
+rejects the other's models; the Vibe allowlist is unchanged.
+
+Boards created before this field existed open cleanly and migrate in place
+with `backend='vibe'`. Set `VIBE_SWARM_CODEX_READ_ONLY=1` on the supervisor to
+launch codex turns with `-s read-only` instead of the default bypass flags.
+Wall-clock limits and kill/stop cancellation apply exactly as for Vibe
+workers.
 
 ## Isolation and continuity
 

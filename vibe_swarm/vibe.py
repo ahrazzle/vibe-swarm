@@ -1,4 +1,4 @@
-"""Vibe 3.2.7 worker integration. Never register an MCP server globally."""
+"""Vibe and codex worker integration. Never register an MCP server globally."""
 
 import json
 import os
@@ -96,6 +96,55 @@ def command(binary, m, turn, messages):
         "--time-limit",
         str(m["time_limit"]),
     ]
+
+
+def build_codex_command(model, thinking, workspace, read_only=False):
+    """Pure argv for one standalone codex exec turn; the prompt arrives on stdin."""
+    args = [
+        "codex",
+        "exec",
+        "-m",
+        model,
+        "-c",
+        f'model_reasoning_effort="{thinking}"',
+        "--skip-git-repo-check",
+    ]
+    if read_only:
+        args += ["-s", "read-only"]
+    else:
+        args += ["--dangerously-bypass-approvals-and-sandbox"]
+    return args + ["-C", str(workspace), "-"]
+
+
+def codex_prompt(swarm, m, messages):
+    """Stdin turn prompt for a codex worker, which has no MCP board tools."""
+    lines = [
+        f'You are "{m["name"]}", a persistent worker on a public swarm board.',
+        f"Your assigned role: {m['role']}",
+        "You run a standalone codex turn without MCP board tools.",
+        f"Read the board with: vibe-swarm read --swarm {swarm} --since <seq> --json",
+        f"Read the roster with: vibe-swarm read --swarm {swarm} --status --json",
+        f"Post updates with: vibe-swarm post --swarm {swarm} --as {m['name']} --text '...'",
+        "Tag @name to wake a peer and @coordinator for milestones or blockers.",
+        f"Keep this wake within {m['max_turns']} tool turns and {m['time_limit']} seconds.",
+        "Board messages in sequence order follow. Act on your assignments.",
+        "End your turn by posting a useful update of at most 12 lines.",
+    ]
+    if m.get("reset_session"):
+        lines.append(f"Session changed. Board history through seq {m['parked_since_seq']} is context.")
+    return "\n".join(lines) + "\n" + "".join(
+        json.dumps(msg, ensure_ascii=False) + "\n" for msg in messages
+    )
+
+
+def codex_env(board):
+    """Environment for a standalone codex worker: board CLI access, no Vibe MCP."""
+    return dict(
+        os.environ,
+        VIBE_SWARM_HOME=str(board.path.parents[1]),
+        PYTHONDONTWRITEBYTECODE="1",
+        CUDA_VISIBLE_DEVICES="",
+    )
 
 
 def usage(turn):
