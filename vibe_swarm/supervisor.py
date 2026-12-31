@@ -61,19 +61,34 @@ def launch(board, name, binary):
         turn = Turn(m, directory, board.head())
         pid = None
         try:
-            model_settings(m["model"], m["thinking"])
-            args = vibe.command(binary, m, directory, messages)
-            env = vibe.worker_env(board, m, directory)
+            model_settings(m["model"], m["thinking"], m["backend"])
+            if m["backend"] == "codex":
+                args = vibe.build_codex_command(
+                    m["model"],
+                    m["thinking"],
+                    m["workspace_path"],
+                    read_only=os.getenv("VIBE_SWARM_CODEX_READ_ONLY") == "1",
+                )
+                env = vibe.codex_env(board)
+                prompt = directory / "codex_prompt.txt"
+                prompt.write_text(vibe.codex_prompt(board.meta()["id"], m, messages))
+                source = prompt.open("rb")
+            else:
+                args = vibe.command(binary, m, directory, messages)
+                env = vibe.worker_env(board, m, directory)
+                source = subprocess.DEVNULL
             with (directory / "stdout.json").open("wb") as out, (directory / "stderr.log").open("wb") as err:
                 turn.process = subprocess.Popen(
                     args,
                     env=env,
                     cwd=m["workspace_path"],
-                    stdin=subprocess.DEVNULL,
+                    stdin=source,
                     stdout=out,
                     stderr=err,
                     start_new_session=True,
                 )
+            if source is not subprocess.DEVNULL:
+                source.close()
             pid = turn.process.pid
             turn.deadline = time.monotonic() + m["time_limit"] + 15
         except (OSError, ValueError) as exc:

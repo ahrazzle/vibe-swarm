@@ -103,6 +103,63 @@ MUTATIONS = [
     ("supervisor", "exits", 'f"@coordinator {name} stopped', 'f"{name} stopped'),
     ("vibe", "wiring", '["--resume", m["session_id"]]', '["--session-id", m["session_id"]]'),
     ("vibe", "wiring", 'VIBE_SWARM_CAN_MANAGE=str(m["can_manage"])', 'VIBE_SWARM_CAN_MANAGE="0"'),
+    (
+        "board",
+        "external_peer_post",
+        'elif sender != "coordinator" and self.member(sender)["state"] == "killed":',
+        "elif False:",
+    ),
+    ("board", "external_peer_post", "validate_name(sender)", "sender"),
+    ("board", "external_peer_post", 'if row["state"] == "killed":', "if False:"),
+    (
+        "board",
+        "external_peer_post",
+        "dict(result, external=True) if external else result",
+        "result",
+    ),
+    ("board", "external_peer_post", "self._post(sender, text)", 'self._post("coordinator", text)'),
+    ("board", "external_peer_post", "tags = mentions(nonempty(text))", "tags = []"),
+    ("board", "codex_backend_migration_and_cmd", 'if columns and "backend" not in columns:', "if False:"),
+    (
+        "board",
+        "codex_backend_migration_and_cmd",
+        "ALTER TABLE members ADD COLUMN backend TEXT NOT NULL DEFAULT 'vibe'",
+        "ALTER TABLE members ADD COLUMN backend TEXT NOT NULL DEFAULT 'codex'",
+    ),
+    ("board", "codex_backend_migration_and_cmd", "model not in CODEX_MODELS", "False"),
+    ("board", "codex_backend_migration_and_cmd", "if thinking not in CODEX_LEVELS:", "if False:"),
+    (
+        "board",
+        "codex_backend_migration_and_cmd",
+        'if backend == "codex":',
+        'if backend in ("codex", "vibe"):',
+    ),
+    (
+        "board",
+        "codex_backend_migration_and_cmd",
+        "model, thinking = model_settings(model, thinking, backend)",
+        "model, thinking = model_settings(model, thinking)",
+    ),
+    (
+        "board",
+        "codex_backend_migration_and_cmd",
+        'thinking = "medium" if thinking is None else thinking',
+        'thinking = "low" if thinking is None else thinking',
+    ),
+    ("board", "codex_backend_migration_and_cmd", "if model in banned:", "if False:"),
+    ("vibe", "codex_backend_migration_and_cmd", "if read_only:", "if not read_only:"),
+    (
+        "vibe",
+        "codex_backend_migration_and_cmd",
+        'return args + ["-C", str(workspace), "-"]',
+        'return args + ["-C", str(workspace)]',
+    ),
+    (
+        "vibe",
+        "codex_backend_migration_and_cmd",
+        "f'model_reasoning_effort=\"{thinking}\"'",
+        "f'model_reasoning_effort={thinking}'",
+    ),
 ]
 
 

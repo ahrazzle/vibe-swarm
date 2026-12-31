@@ -57,6 +57,13 @@ def rejects(fn, *args, **kwargs):
     raise Failure(f"accepted invalid input for {fn.__name__}")
 
 
+def accepts(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:
+        raise Failure(f"unexpected rejection in {fn.__name__}: {exc}") from exc
+
+
 @contextmanager
 def fixture():
     with tempfile.TemporaryDirectory() as folder:
@@ -122,6 +129,110 @@ def models():
         b.model("all", "nano", "max")
         m = b.member("a")
         check((m["model"], m["thinking"], m["reset_session"]) == (NANO, "max", 1), "model switch")
+
+
+@case
+def codex_backend_migration_and_cmd():
+    # Fresh boards default to the vibe backend and validate per backend.
+    with fixture() as (b, _):
+        accepts(b.add_member, "vb", "vibe task")
+        check(b.member("vb").get("backend") == "vibe", "default backend")
+        rejects(b.add_member, "cx2", "task", model="gpt-6.3-astra", thinking="max", backend="codex")
+        rejects(b.add_member, "cx3", "task", model=DEFAULT_MODEL, backend="codex")
+        rejects(b.add_member, "cx4", "task", model="gpt-6.3-astra", backend="vibe")
+        rejects(b.add_member, "cx5", "task", backend="bogus")
+        accepts(b.add_member, "cx6", "task", model="gpt-6.1-terra", thinking="ultra", backend="codex")
+        check(b.member("cx6").get("backend") == "codex", "codex add")
+    # A pre-backend board migrates in place when reopened.
+    with fixture() as (b, _):
+        accepts(b.add_member, "old-1", "legacy task")
+        b.db.execute("ALTER TABLE members DROP COLUMN backend")
+        with Board(b.path) as legacy:
+            m = legacy.member("old-1")
+            check(m.get("backend") == "vibe", "legacy row migrates to vibe")
+            cols = {r["name"] for r in legacy.db.execute("PRAGMA table_info(members)")}
+            check("backend" in cols, "migration adds the column")
+            accepts(
+                legacy.add_member,
+                "cx",
+                "codex task",
+                model="gpt-6.3-astra",
+                thinking="xhigh",
+                backend="codex",
+            )
+            m = legacy.member("cx")
+            check(
+                (m.get("backend"), m["model"], m["thinking"])
+                == ("codex", "gpt-6.3-astra", "xhigh"),
+                "codex member row",
+            )
+    # Model validation per backend.
+    with patch.dict(os.environ, VIBE_SWARM_BANNED_MODELS=""):
+        check(
+            accepts(model_settings, "gpt-6.2-sol", "high", "codex") == ("gpt-6.2-sol", "high"),
+            "codex model",
+        )
+        check(
+            accepts(model_settings, "gpt-6.2-sol", None, "codex") == ("gpt-6.2-sol", "medium"),
+            "codex default thinking",
+        )
+        for level in ("low", "medium", "high", "xhigh", "ultra"):
+            check(
+                accepts(model_settings, "gpt-6.1-terra", level, "codex") == ("gpt-6.1-terra", level),
+                "codex level",
+            )
+        for bad in ("gpt-5", "mistral-5-0-flash", "unknown", ""):
+            rejects(model_settings, bad, "high", "codex")
+        for bad in ("max", "auto", "", "ultralow"):
+            rejects(model_settings, "gpt-6.3-astra", bad, "codex")
+        with patch.dict(os.environ, VIBE_SWARM_BANNED_MODELS="gpt-6.2-sol"):
+            rejects(model_settings, "gpt-6.2-sol", "high", "codex")
+    # Cross-backend rejection both ways; unknown backends fail closed.
+    rejects(model_settings, "gpt-6.2-sol", "high", "vibe")
+    rejects(model_settings, "gpt-6.2-sol", "high")
+    rejects(model_settings, DEFAULT_MODEL, "low", "codex")
+    rejects(model_settings, DEFAULT_MODEL, "low", "bogus")
+    rejects(model_settings, "gpt-6.2-sol", "high", "bogus")
+    # The vibe path is unchanged.
+    check(accepts(model_settings, "flash") == (DEFAULT_MODEL, "low"), "vibe default")
+    for bad in ("medium", "xhigh", "ultra"):
+        rejects(model_settings, DEFAULT_MODEL, bad)
+    # Pure argv construction for codex turns.
+    check(
+        vibe.build_codex_command("gpt-6.2-sol", "high", "/tmp/ws")
+        == [
+            "codex",
+            "exec",
+            "-m",
+            "gpt-6.2-sol",
+            "-c",
+            'model_reasoning_effort="high"',
+            "--skip-git-repo-check",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-C",
+            "/tmp/ws",
+            "-",
+        ],
+        "codex argv",
+    )
+    check(
+        vibe.build_codex_command("gpt-6.2-sol", "high", "/tmp/ws", read_only=True)
+        == [
+            "codex",
+            "exec",
+            "-m",
+            "gpt-6.2-sol",
+            "-c",
+            'model_reasoning_effort="high"',
+            "--skip-git-repo-check",
+            "-s",
+            "read-only",
+            "-C",
+            "/tmp/ws",
+            "-",
+        ],
+        "codex read-only argv",
+    )
 
 
 @case
@@ -208,6 +319,40 @@ def delivery():
         b.post("peer", "[milestone] data ready")
         check(len(b.matches("coordinator", 6)) == 1, "untagged milestone")
         check(not b.matches("a", 6), "milestone woke a worker")
+
+
+@case
+def external_peer_post():
+    with fixture() as (b, _):
+        b.add_member("worker", "task")
+        # The strict default is unchanged: unknown and reserved senders stay rejected.
+        rejects(b.post, "stranger", "hi")
+        rejects(b.post, "all", "hi")
+        # The external path still validates names.
+        for bad in ("all", "coordinator-dev", "", "Bad Name", "a" * 25, "../root"):
+            rejects(b.post, bad, "hi", allow_external=True)
+        # A valid external peer posts under its own identity and wakes mentions.
+        b.park("worker", b.head(), True)
+        result = b.post("frontier-peer", "@worker hello from outside", allow_external=True)
+        check(result["sender"] == "frontier-peer", "external sender")
+        check(result["mentions"] == ["worker"], "external mentions")
+        check(sup.eligible(b, b.member("worker")), "mention wake")
+        events = [json.loads(s) for s in (b.directory / "events.jsonl").read_text().splitlines()]
+        posted = [e for e in events if e["event"] == "msg_posted"]
+        check(posted[-1].get("external") is True, "external event flag")
+        check(all("external" not in e for e in posted[:-1]), "strict posts unmarked")
+        # A live member may use the external path; the post is not marked external.
+        b.post("worker", "member note", allow_external=True)
+        events = [json.loads(s) for s in (b.directory / "events.jsonl").read_text().splitlines()]
+        posted = [e for e in events if e["event"] == "msg_posted"]
+        check("external" not in posted[-1], "member post unmarked")
+        # Killed workers cannot spoof through either path.
+        b.kill("worker")
+        rejects(b.post, "worker", "spoof", allow_external=True)
+        rejects(b.post, "worker", "spoof")
+        # The coordinator posts in both modes.
+        b.post("coordinator", "owner note", allow_external=True)
+        b.post("coordinator", "owner strict")
 
 
 @case
@@ -687,7 +832,7 @@ def main():
                 board.post("coordinator", f"{sys.argv[3]}-{i}")
         return
     selected = sys.argv[1:] or list(CHECKS)
-    check(len(CHECKS) >= 17, "incomplete check registry")
+    check(len(CHECKS) >= 19, "incomplete check registry")
     for name in selected:
         CHECKS[name]()
         print("PASS", name)

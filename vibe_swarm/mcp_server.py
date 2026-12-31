@@ -49,6 +49,7 @@ TOOLS = [
             "name": STRING,
             "model": STRING,
             "thinking": STRING,
+            "backend": {"enum": ["vibe", "codex"], "type": "string"},
             "brief": STRING,
             "workspace": STRING,
             "n": {
@@ -101,6 +102,7 @@ def call(board, agent, manage, tool, args):
             args.get("brief"),
             model=DEFAULT_MODEL if args.get("model") is None else args["model"],
             thinking=args.get("thinking"),
+            backend="vibe" if args.get("backend") is None else args["backend"],
             workspace=args.get("workspace", "inherit"),
             n=args.get("n"),
             tasks=args.get("tasks"),

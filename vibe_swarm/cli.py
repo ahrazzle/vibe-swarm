@@ -54,11 +54,13 @@ def parser():
     c.add_argument("--can-manage", action="store_true")
     c.add_argument("--max-turns", type=int, default=40)
     c.add_argument("--time-limit", type=int, default=600)
+    c.add_argument("--backend", default="vibe", choices=("vibe", "codex"))
     group = c.add_mutually_exclusive_group()
     group.add_argument("--n", type=int)
     group.add_argument("--tasks", nargs="+")
     c = cmd("post")
     c.add_argument("--as", dest="sender", default="coordinator")
+    c.add_argument("--external", action="store_true")
     source(c, "text", "file")
     c = cmd("read")
     c.add_argument("--since", type=int)
@@ -217,9 +219,12 @@ def execute(a):
                     a.can_manage,
                     a.max_turns,
                     a.time_limit,
+                    backend=a.backend,
                 )
             case "post":
-                result = b.post(a.sender, a.file.read_text() if a.file else a.text)
+                result = b.post(
+                    a.sender, a.file.read_text() if a.file else a.text, allow_external=a.external
+                )
             case "read":
                 show(b.read(a.since, a.limit, a.seqs, a.status), a.json)
                 return 0

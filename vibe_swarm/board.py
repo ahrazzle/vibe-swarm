@@ -21,6 +21,8 @@ MODELS = {
     LARGE: ("large", "mistral-large-4", "mistral-large-4-0-3"),
 }
 ALIASES = {a: model for model, aliases in MODELS.items() for a in (model, *aliases)}
+CODEX_MODELS = ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra")
+CODEX_LEVELS = ("low", "medium", "high", "xhigh", "ultra")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
 MENTION = re.compile(r"(?<![\w.+%@-])@([a-z0-9][a-z0-9_-]{0,23})(?![\w-])", re.I | re.ASCII)
 SCHEMA = """
@@ -28,7 +30,8 @@ CREATE TABLE swarm_meta(
  id TEXT PRIMARY KEY, title TEXT, root_workdir TEXT, max_concurrent INTEGER,
  created_utc TEXT, updated_utc TEXT);
 CREATE TABLE members(
- name TEXT PRIMARY KEY, parent_name TEXT, model TEXT, thinking TEXT, role TEXT,
+ name TEXT PRIMARY KEY, parent_name TEXT, model TEXT, thinking TEXT,
+ backend TEXT NOT NULL DEFAULT 'vibe', role TEXT,
  state TEXT CHECK(state IN ('pending','working','waiting','stopped','killed')),
  workspace_mode TEXT, workspace_path TEXT, worktree_branch TEXT, session_id TEXT,
  has_started INTEGER DEFAULT 0, can_manage INTEGER, parked_since_seq INTEGER,
@@ -56,7 +59,19 @@ def validate_name(name):
     return name
 
 
-def model_settings(model, thinking=None):
+def model_settings(model, thinking=None, backend="vibe"):
+    if backend == "codex":
+        if not isinstance(model, str) or model not in CODEX_MODELS:
+            raise ValueError(f"unsupported codex model: {model!r}")
+        banned = {s.strip() for s in os.getenv("VIBE_SWARM_BANNED_MODELS", "").split(",")}
+        if model in banned:
+            raise ValueError(f"banned model: {model}")
+        thinking = "medium" if thinking is None else thinking
+        if thinking not in CODEX_LEVELS:
+            raise ValueError(f"{model} requires thinking in {CODEX_LEVELS}")
+        return model, thinking
+    if backend != "vibe":
+        raise ValueError(f"unsupported backend: {backend!r}")
     if not isinstance(model, str) or model not in ALIASES:
         raise ValueError(f"unsupported model: {model!r}")
     model = ALIASES[model]
@@ -108,6 +123,22 @@ class Board:
         self.db.execute("PRAGMA busy_timeout=15000")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
+        self._migrate()
+
+    def _migrate(self):
+        # Boards created before the backend column existed still open cleanly.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(members)")}
+        if columns and "backend" not in columns:
+            try:
+                self.db.execute(
+                    "ALTER TABLE members ADD COLUMN backend TEXT NOT NULL DEFAULT 'vibe'"
+                )
+            except sqlite3.OperationalError:
+                # A concurrent opener may have migrated first; fail only if still absent.
+                if "backend" not in {
+                    row["name"] for row in self.db.execute("PRAGMA table_info(members)")
+                }:
+                    raise
 
     @classmethod
     def init(cls, path, swarm, title, workdir, max_concurrent=4):
@@ -171,12 +202,25 @@ class Board:
         ).lastrowid
         return dict(seq=seq, sender=sender, mentions=tags, head_seq=seq)
 
-    def post(self, sender, text):
+    def post(self, sender, text, allow_external=False):
         with self.write():
-            if sender != "coordinator" and self.member(sender)["state"] == "killed":
+            external = False
+            if allow_external:
+                if sender != "coordinator":
+                    validate_name(sender)
+                    row = self.db.execute(
+                        "SELECT state FROM members WHERE name=?", (sender,)
+                    ).fetchone()
+                    if row is not None:
+                        if row["state"] == "killed":
+                            raise ValueError("killed worker")
+                    else:
+                        external = True
+            elif sender != "coordinator" and self.member(sender)["state"] == "killed":
                 raise ValueError("killed worker")
             result = self._post(sender, text)
-        event(self.directory, "msg_posted", **result)
+        data = dict(result, external=True) if external else result
+        event(self.directory, "msg_posted", **data)
         return result
 
     def messages(self, since=None, limit=20, seqs=None):
@@ -257,11 +301,12 @@ class Board:
         can_manage=False,
         max_turns=40,
         time_limit=600,
+        backend="vibe",
         actor="coordinator",
     ):
         validate_name(name)
         nonempty(brief)
-        model, thinking = model_settings(model, thinking)
+        model, thinking = model_settings(model, thinking, backend)
         integer(max_turns, 1)
         integer(time_limit, 1)
         if actor != "coordinator" and can_manage:
@@ -300,14 +345,15 @@ class Board:
                     )
                     self.db.execute(
                         """INSERT INTO members
-                        (name,parent_name,model,thinking,role,state,workspace_mode,workspace_path,
+                        (name,parent_name,model,thinking,backend,role,state,workspace_mode,workspace_path,
                          worktree_branch,session_id,can_manage,parked_since_seq,max_turns,time_limit,
-                         created_utc,updated_utc) VALUES(?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?)""",
+                         created_utc,updated_utc) VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?)""",
                         (
                             worker,
                             actor,
                             model,
                             thinking,
+                            backend,
                             role,
                             workspace,
                             str(path),
@@ -344,12 +390,14 @@ class Board:
         return [] if cleanup and m["cleaned"] else [m]
 
     def model(self, name, model, thinking=None, actor="coordinator"):
-        model, thinking = model_settings(model, thinking)
         with self.write():
             targets = self._targets(actor, name)
+            if not targets:
+                model, thinking = model_settings(model, thinking)
             for m in targets:
                 if m["state"] == "killed":
                     raise ValueError("killed worker")
+                model, thinking = model_settings(model, thinking, m["backend"])
                 if (model, thinking) != (m["model"], m["thinking"]):
                     self.update(m["name"], model=model, thinking=thinking, reset_session=1)
         return dict(updated=[m["name"] for m in targets], model=model, thinking=thinking)
