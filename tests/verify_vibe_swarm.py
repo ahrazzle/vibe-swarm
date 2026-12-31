@@ -229,6 +229,22 @@ def permissions():
 
 
 @case
+def spawn_cap():
+    with fixture() as (b, _):
+        b.add_member("lead", "manage", can_manage=True)
+        b.add_member("ok8", "task", n=8, actor="lead")
+        check(len([m for m in b.roster() if m["parent_name"] == "lead"]) == 8, "n=8 accepted")
+        rejects(b.add_member, "big9", "task", n=9, actor="lead")
+        rejects(b.add_member, "many9", "task", tasks=[str(i) for i in range(9)], actor="lead")
+        b.add_member("ok8t", "task", tasks=[str(i) for i in range(8)], actor="lead")
+        b.add_member("coord9", "task", n=9)
+        b.add_member("coord12", "task", tasks=[str(i) for i in range(12)])
+        check(len(b.roster()) == 1 + 8 + 8 + 9 + 12, "coordinator uncapped")
+        b.add_member("peer", "work")
+        rejects(b.add_member, "evil", "x", n=1, actor="peer")
+
+
+@case
 def worktree():
     with fixture() as (b, root):
 
@@ -403,6 +419,67 @@ def rpc_scope():
         )
         check([r[0] for r in replies] == [False, True, True, False, False, True], "manager permission")
         check(b.member("x")["state"] == "killed" and b.member("peer")["state"] == "pending", "wrong target")
+
+
+@case
+def mcp_limits():
+    with fixture() as (b, _):
+        b.add_member("lead", "manage", can_manage=True)
+        env = dict(
+            os.environ,
+            VIBE_SWARM_AGENT="lead",
+            VIBE_SWARM_CAN_MANAGE="1",
+            VIBE_SWARM_DB=str(b.path),
+            VIBE_SWARM_TURN_DIR=str(b.directory),
+        )
+        request = '{"jsonrpc":"2.0","method":"tools/list","id":1}\n'
+        out = subprocess.run(
+            [sys.executable, *flags(), str(vibe.MCP)],
+            input=request, text=True, capture_output=True, env=env, timeout=10,
+        )
+        check(out.returncode == 0 and not out.stderr, "tools/list failed")
+        tools = json.loads(out.stdout)["result"]["tools"]
+        manage = next(t for t in tools if t["name"] == "swarm_manage")
+        props = manage["inputSchema"]["properties"]
+        check("max_turns" in props and "time_limit" in props, "schema exposes limits")
+        check("NOT max_turns" in props["n"]["description"], "n clarification")
+        check("1..60" in props["max_turns"]["description"], "max_turns bounds documented")
+        check("60..1800" in props["time_limit"]["description"], "time_limit bounds documented")
+
+        replies = rpc(b, "lead", "1", [
+            ("manage", dict(action="add", name="custom", brief="go", max_turns=7, time_limit=120)),
+        ])
+        check(not replies[0][0], "custom limits accepted")
+        m = b.member("custom")
+        check(m["max_turns"] == 7 and m["time_limit"] == 120, "limits forwarded to board")
+
+        replies = rpc(b, "lead", "1", [
+            ("manage", dict(action="add", name="dflt", brief="go")),
+        ])
+        check(not replies[0][0], "defaults accepted")
+        m = b.member("dflt")
+        check(m["max_turns"] == 40 and m["time_limit"] == 600, "defaults applied")
+
+        for label, args in (
+            ("max_turns=0", dict(max_turns=0)),
+            ("max_turns=61", dict(max_turns=61)),
+            ("time_limit=59", dict(time_limit=59)),
+            ("time_limit=1801", dict(time_limit=1801)),
+            ("max_turns=True", dict(max_turns=True)),
+        ):
+            replies = rpc(b, "lead", "1", [
+                ("manage", dict(action="add", name="bad", brief="go", **args)),
+            ])
+            check(replies[0][0], f"out-of-range accepted: {label}")
+        check(len([m for m in b.roster() if m["name"].startswith("bad")]) == 0, "no bad worker created")
+
+        replies = rpc(b, "lead", "1", [
+            ("manage", dict(action="add", name="edge1", brief="go", max_turns=1, time_limit=60)),
+            ("manage", dict(action="add", name="edge2", brief="go", max_turns=60, time_limit=1800)),
+        ])
+        check(not any(r[0] for r in replies), "boundary values rejected")
+        check(b.member("edge1")["max_turns"] == 1 and b.member("edge1")["time_limit"] == 60, "lower bound")
+        check(b.member("edge2")["max_turns"] == 60 and b.member("edge2")["time_limit"] == 1800, "upper bound")
 
 
 @case
@@ -687,7 +764,7 @@ def main():
                 board.post("coordinator", f"{sys.argv[3]}-{i}")
         return
     selected = sys.argv[1:] or list(CHECKS)
-    check(len(CHECKS) >= 17, "incomplete check registry")
+    check(len(CHECKS) >= 19, "incomplete check registry")
     for name in selected:
         CHECKS[name]()
         print("PASS", name)

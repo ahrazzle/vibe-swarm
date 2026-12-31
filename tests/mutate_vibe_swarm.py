@@ -103,6 +103,18 @@ MUTATIONS = [
     ("supervisor", "exits", 'f"@coordinator {name} stopped', 'f"{name} stopped'),
     ("vibe", "wiring", '["--resume", m["session_id"]]', '["--session-id", m["session_id"]]'),
     ("vibe", "wiring", 'VIBE_SWARM_CAN_MANAGE=str(m["can_manage"])', 'VIBE_SWARM_CAN_MANAGE="0"'),
+    ("board", "spawn_cap", 'if actor != "coordinator" and len(briefs) > 8:', "if False:"),
+    ("board", "spawn_cap", "len(briefs) > 8", "len(briefs) > 9"),
+    ("board", "spawn_cap", 'actor != "coordinator" and len(briefs)', 'actor == "coordinator" and len(briefs)'),
+    ("mcp_server", "mcp_limits", "if max_turns > 60:", "if False:"),
+    ("mcp_server", "mcp_limits", "if max_turns > 60:", "if max_turns > 61:"),
+    ("mcp_server", "mcp_limits", "if time_limit > 1800:", "if False:"),
+    ("mcp_server", "mcp_limits", 'integer(args["time_limit"], 60)', 'integer(args["time_limit"], 1)'),
+    ("mcp_server", "mcp_limits", "max_turns = 40 if args.get", "max_turns = 41 if args.get"),
+    ("mcp_server", "mcp_limits", "time_limit = 600 if args.get", "time_limit = 601 if args.get"),
+    ("mcp_server", "mcp_limits", "            max_turns=max_turns,\n", ""),
+    ("mcp_server", "mcp_limits", "            time_limit=time_limit,\n", ""),
+    ("mcp_server", "mcp_limits", "NOT max_turns (max 8 per call for delegated managers).", "copy count."),
 ]
 
 
