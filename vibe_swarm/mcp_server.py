@@ -49,7 +49,7 @@ TOOLS = [
             "name": STRING,
             "model": STRING,
             "thinking": STRING,
-            "backend": {"enum": ["vibe", "codex"], "type": "string"},
+            "backend": {"enum": ["vibe", "codex", "grok"], "type": "string"},
             "brief": STRING,
             "workspace": STRING,
             "n": {

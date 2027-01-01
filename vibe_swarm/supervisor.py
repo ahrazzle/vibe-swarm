@@ -73,6 +73,18 @@ def launch(board, name, binary):
                 prompt = directory / "codex_prompt.txt"
                 prompt.write_text(vibe.codex_prompt(board.meta()["id"], m, messages))
                 source = prompt.open("rb")
+            elif m["backend"] == "grok":
+                prompt = directory / "grok_prompt.txt"
+                prompt.write_text(vibe.grok_prompt(board.meta()["id"], m, messages))
+                args = vibe.build_grok_command(
+                    m["model"],
+                    m["thinking"],
+                    m["workspace_path"],
+                    prompt,
+                    read_only=os.getenv("VIBE_SWARM_GROK_READ_ONLY") == "1",
+                )
+                env = vibe.codex_env(board)
+                source = subprocess.DEVNULL
             else:
                 args = vibe.command(binary, m, directory, messages)
                 env = vibe.worker_env(board, m, directory)

@@ -35,8 +35,8 @@ fork proposal.
 * `add --name analyst --brief 'Review the tests'` assigns a worker immediately.
   Use `--brief-file PATH` for longer briefs. Use `--n 3` for three copies or
   `--tasks 'task one' 'task two'` for numbered assignments with a common brief.
-  Add `--backend codex` to run the worker on the optional codex backend
-  described below.
+  Add `--backend codex` or `--backend grok` to run the worker on an optional
+  external backend described below.
 
   Worker names are lowercase ASCII, up to 24 characters, starting with a letter
   or digit. Hyphens and underscores are allowed. The names `all`, `coordinator`
@@ -103,6 +103,23 @@ with `backend='vibe'`. Set `VIBE_SWARM_CODEX_READ_ONLY=1` on the supervisor to
 launch codex turns with `-s read-only` instead of the default bypass flags.
 Wall-clock limits and kill/stop cancellation apply exactly as for Vibe
 workers.
+
+## Optional grok backend
+
+`add --backend grok --model grok-4.7 --thinking high` runs a worker as a
+standalone `grok` turn instead of a Vibe session. The supervisor writes the
+turn prompt to a file and passes it with `--prompt-file`, and the worker reads
+and posts through the `vibe-swarm` CLI (which must be on `PATH`), since grok
+turns have no MCP wiring.
+
+Allowed grok models are `grok-4.7`, `grok-4.7-build-fast`, `grok-4.6` and
+`grok-4.5` with effort `low`, `medium`, `high` or `xhigh` (default `high`).
+Each backend rejects the other backends' models; the Vibe allowlist is
+unchanged.
+
+Set `VIBE_SWARM_GROK_READ_ONLY=1` on the supervisor to launch grok turns with
+`--permission-mode plan` instead of the default `bypassPermissions`. Wall-clock
+limits and kill/stop cancellation apply exactly as for Vibe workers.
 
 ## Isolation and continuity
 

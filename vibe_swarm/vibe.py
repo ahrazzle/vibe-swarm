@@ -1,4 +1,4 @@
-"""Vibe and codex worker integration. Never register an MCP server globally."""
+"""Vibe, codex and grok worker integration. Never register an MCP server globally."""
 
 import json
 import os
@@ -116,12 +116,32 @@ def build_codex_command(model, thinking, workspace, read_only=False):
     return args + ["-C", str(workspace), "-"]
 
 
-def codex_prompt(swarm, m, messages):
-    """Stdin turn prompt for a codex worker, which has no MCP board tools."""
+def build_grok_command(model, thinking, workspace, prompt_path, read_only=False):
+    """Pure argv for one standalone grok turn; the prompt arrives via --prompt-file."""
+    return [
+        "grok",
+        "--model",
+        model,
+        "--effort",
+        thinking,
+        "--permission-mode",
+        "plan" if read_only else "bypassPermissions",
+        "--no-memory",
+        "--output-format",
+        "json",
+        "--cwd",
+        str(workspace),
+        "--prompt-file",
+        str(prompt_path),
+    ]
+
+
+def standalone_prompt(swarm, m, messages, cli):
+    """Turn prompt for a standalone worker turn, which has no MCP board tools."""
     lines = [
         f'You are "{m["name"]}", a persistent worker on a public swarm board.',
         f"Your assigned role: {m['role']}",
-        "You run a standalone codex turn without MCP board tools.",
+        f"You run a standalone {cli} turn without MCP board tools.",
         f"Read the board with: vibe-swarm read --swarm {swarm} --since <seq> --json",
         f"Read the roster with: vibe-swarm read --swarm {swarm} --status --json",
         f"Post updates with: vibe-swarm post --swarm {swarm} --as {m['name']} --text '...'",
@@ -135,6 +155,16 @@ def codex_prompt(swarm, m, messages):
     return "\n".join(lines) + "\n" + "".join(
         json.dumps(msg, ensure_ascii=False) + "\n" for msg in messages
     )
+
+
+def codex_prompt(swarm, m, messages):
+    """Stdin turn prompt for a codex worker, which has no MCP board tools."""
+    return standalone_prompt(swarm, m, messages, "codex")
+
+
+def grok_prompt(swarm, m, messages):
+    """File turn prompt for a grok worker, which has no MCP board tools."""
+    return standalone_prompt(swarm, m, messages, "grok")
 
 
 def codex_env(board):

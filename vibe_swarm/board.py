@@ -23,6 +23,8 @@ MODELS = {
 ALIASES = {a: model for model, aliases in MODELS.items() for a in (model, *aliases)}
 CODEX_MODELS = ("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra")
 CODEX_LEVELS = ("low", "medium", "high", "xhigh", "ultra")
+GROK_MODELS = ("grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5")
+GROK_LEVELS = ("low", "medium", "high", "xhigh")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,23}")
 MENTION = re.compile(r"(?<![\w.+%@-])@([a-z0-9][a-z0-9_-]{0,23})(?![\w-])", re.I | re.ASCII)
 SCHEMA = """
@@ -69,6 +71,15 @@ def model_settings(model, thinking=None, backend="vibe"):
         thinking = "medium" if thinking is None else thinking
         if thinking not in CODEX_LEVELS:
             raise ValueError(f"{model} requires thinking in {CODEX_LEVELS}")
+        return model, thinking
+    if backend == "grok":
+        if not isinstance(model, str) or model not in GROK_MODELS:
+            raise ValueError(f"unsupported grok model: {model!r}")
+        if model in {s.strip() for s in os.getenv("VIBE_SWARM_BANNED_MODELS", "").split(",")}:
+            raise ValueError(f"banned model: {model}")
+        thinking = "high" if thinking is None else thinking
+        if thinking not in GROK_LEVELS:
+            raise ValueError(f"{model} requires thinking in {GROK_LEVELS}")
         return model, thinking
     if backend != "vibe":
         raise ValueError(f"unsupported backend: {backend!r}")

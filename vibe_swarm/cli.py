@@ -54,7 +54,7 @@ def parser():
     c.add_argument("--can-manage", action="store_true")
     c.add_argument("--max-turns", type=int, default=40)
     c.add_argument("--time-limit", type=int, default=600)
-    c.add_argument("--backend", default="vibe", choices=("vibe", "codex"))
+    c.add_argument("--backend", default="vibe", choices=("vibe", "codex", "grok"))
     group = c.add_mutually_exclusive_group()
     group.add_argument("--n", type=int)
     group.add_argument("--tasks", nargs="+")
