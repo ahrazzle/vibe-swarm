@@ -160,6 +160,44 @@ MUTATIONS = [
         "f'model_reasoning_effort=\"{thinking}\"'",
         "f'model_reasoning_effort={thinking}'",
     ),
+    ("board", "grok_backend_and_cmd", "model not in GROK_MODELS", "False"),
+    ("board", "grok_backend_and_cmd", "if thinking not in GROK_LEVELS:", "if False:"),
+    (
+        "board",
+        "grok_backend_and_cmd",
+        'if backend == "grok":',
+        'if backend in ("grok", "vibe"):',
+    ),
+    (
+        "board",
+        "grok_backend_and_cmd",
+        'thinking = "high" if thinking is None else thinking',
+        'thinking = "low" if thinking is None else thinking',
+    ),
+    (
+        "board",
+        "grok_backend_and_cmd",
+        'if model in {s.strip() for s in os.getenv("VIBE_SWARM_BANNED_MODELS", "").split(",")}:',
+        "if False:",
+    ),
+    (
+        "vibe",
+        "grok_backend_and_cmd",
+        '"plan" if read_only else "bypassPermissions"',
+        '"bypassPermissions" if read_only else "plan"',
+    ),
+    (
+        "vibe",
+        "grok_backend_and_cmd",
+        'return standalone_prompt(swarm, m, messages, "grok")',
+        'return standalone_prompt(swarm, m, messages, "codex")',
+    ),
+    (
+        "vibe",
+        "grok_backend_and_cmd",
+        '"--prompt-file",\n        str(prompt_path),',
+        '"--prompt-file",\n        str(workspace),',
+    ),
 ]
 
 

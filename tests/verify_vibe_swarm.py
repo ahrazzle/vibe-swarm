@@ -236,6 +236,90 @@ def codex_backend_migration_and_cmd():
 
 
 @case
+def grok_backend_and_cmd():
+    # The grok backend validates its own models and effort levels, fail-closed.
+    with fixture() as (b, _):
+        rejects(b.add_member, "gr2", "task", model="grok-4.7", thinking="max", backend="grok")
+        rejects(b.add_member, "gr3", "task", model=DEFAULT_MODEL, backend="grok")
+        rejects(b.add_member, "gr4", "task", model="grok-4.7", backend="vibe")
+        rejects(b.add_member, "gr5", "task", model="gpt-6.2-sol", backend="grok")
+        accepts(b.add_member, "gr6", "task", model="grok-4.7", thinking="xhigh", backend="grok")
+        check(b.member("gr6").get("backend") == "grok", "grok add")
+    with patch.dict(os.environ, VIBE_SWARM_BANNED_MODELS=""):
+        check(
+            accepts(model_settings, "grok-4.7", "medium", "grok") == ("grok-4.7", "medium"),
+            "grok model",
+        )
+        check(
+            accepts(model_settings, "grok-4.7", None, "grok") == ("grok-4.7", "high"),
+            "grok default thinking",
+        )
+        for level in ("low", "medium", "high", "xhigh"):
+            check(
+                accepts(model_settings, "grok-4.6", level, "grok") == ("grok-4.6", level),
+                "grok level",
+            )
+        for bad in ("grok-3", "gpt-6.2-sol", "mistral-5-0-flash", "unknown", ""):
+            rejects(model_settings, bad, "high", "grok")
+        for bad in ("max", "ultra", "auto", "", "ultralow"):
+            rejects(model_settings, "grok-4.7", bad, "grok")
+        with patch.dict(os.environ, VIBE_SWARM_BANNED_MODELS="grok-4.6"):
+            rejects(model_settings, "grok-4.6", "high", "grok")
+    # Cross-backend rejection both ways; unknown backends fail closed.
+    rejects(model_settings, "grok-4.7", "high", "vibe")
+    rejects(model_settings, "grok-4.7", "high", "codex")
+    rejects(model_settings, "grok-4.7", "high", "bogus")
+    rejects(model_settings, "gpt-6.2-sol", "high", "grok")
+    # Pure argv construction for grok turns.
+    check(
+        vibe.build_grok_command("grok-4.7", "high", "/tmp/ws", "/tmp/p.md")
+        == [
+            "grok",
+            "--model",
+            "grok-4.7",
+            "--effort",
+            "high",
+            "--permission-mode",
+            "bypassPermissions",
+            "--no-memory",
+            "--output-format",
+            "json",
+            "--cwd",
+            "/tmp/ws",
+            "--prompt-file",
+            "/tmp/p.md",
+        ],
+        "grok argv",
+    )
+    check(
+        vibe.build_grok_command("grok-4.7", "low", "/tmp/ws", "/tmp/p.md", read_only=True)
+        == [
+            "grok",
+            "--model",
+            "grok-4.7",
+            "--effort",
+            "low",
+            "--permission-mode",
+            "plan",
+            "--no-memory",
+            "--output-format",
+            "json",
+            "--cwd",
+            "/tmp/ws",
+            "--prompt-file",
+            "/tmp/p.md",
+        ],
+        "grok read-only argv",
+    )
+    # Standalone prompts name the right CLI; the codex prompt is unchanged.
+    with fixture() as (b, _):
+        accepts(b.add_member, "gr7", "physics task", model="grok-4.7", backend="grok")
+        m = b.member("gr7")
+        check("standalone grok turn" in vibe.grok_prompt("qa", m, []), "grok prompt names cli")
+        check("standalone codex turn" in vibe.codex_prompt("qa", m, []), "codex prompt unchanged")
+
+
+@case
 def atomic():
     with fixture() as (b, root):
         for key, value in (("journal_mode", "wal"), ("foreign_keys", 1), ("busy_timeout", 15000)):
